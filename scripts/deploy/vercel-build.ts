@@ -1,12 +1,14 @@
 /**
  * Vercel でのビルドの前処理（package.json の vercel-build）。
  * 本番（VERCEL_ENV=production）のときだけ、環境変数の確認 → マイグレーション → 見本の組織の作り直し を行う。
+ * お客さま用の本番（DEMO_ENABLED=false）では見本の組織を作らない（マイグレーションだけ）。
  * プレビューでは DB を変更しない。
  */
 import postgres from "postgres";
 import { toPostgresJsUrl } from "../../src/lib/db/url";
 import { migrate } from "../db/migrate";
 import { seedShowcase } from "../../src/lib/demo/showcase";
+import { isDemoEnabled } from "../../src/lib/demo/enabled";
 import { checkProductionEnv } from "./production-env";
 
 async function main() {
@@ -24,7 +26,8 @@ async function main() {
   const sql = postgres(toPostgresJsUrl(url), { max: 1, prepare: false, onnotice: () => {} });
   try {
     await migrate(sql);
-    await seedShowcase(sql, { password: process.env.SEED_LOGIN_PASSWORD as string });
+    if (isDemoEnabled()) await seedShowcase(sql, { password: process.env.SEED_LOGIN_PASSWORD as string });
+    else console.log("DEMO_ENABLED=false：見本の組織は作りません（お客さま用の本番）");
   } finally {
     await sql.end();
   }

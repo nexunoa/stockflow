@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { asCurrentUser } from "@/lib/auth";
 import { hashPassword } from "@/lib/password";
-import { categorySchema, memberSchema, settingsSchema } from "@/lib/validation";
+import { categorySchema, memberSchema, resetPasswordSchema, settingsSchema } from "@/lib/validation";
 import { isUniqueViolation, toUserMessage } from "./errors";
 import { run, uuidSchema, validate } from "./helpers";
 import type { ActionResult } from "./result";
@@ -92,5 +92,20 @@ export async function updateMember(userId: string, role: string, isActive: boole
   }));
   if (!r.ok) return r.result;
   revalidatePath("/settings");
+  return { ok: true };
+}
+
+/** メンバーのパスワードを設定し直す（管理者。忘れたとき）。その人のログイン中の端末はすべてログアウトになる */
+export async function resetMemberPassword(input: unknown): Promise<ActionResult> {
+  const v = validate(resetPasswordSchema, input);
+  if (!v.ok) return v.result;
+  const r = await run(async () => {
+    const hash = await hashPassword(v.data.password);
+    await asCurrentUser(async (tx, user) => {
+      if (user.role !== "admin") throw denied();
+      await tx`select public.admin_reset_member_password(${v.data.userId}, ${hash})`;
+    });
+  });
+  if (!r.ok) return r.result;
   return { ok: true };
 }

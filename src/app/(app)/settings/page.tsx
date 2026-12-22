@@ -1,18 +1,30 @@
 import { PageHeader } from "@/components/common/page-header";
+import { redirect } from "next/navigation";
 import { CategoryEditor } from "@/components/settings/category-editor";
+import { ExportPanel } from "@/components/settings/export-panel";
 import { GeneralForm } from "@/components/settings/general-form";
 import { MemberEditor } from "@/components/settings/member-editor";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { asCurrentUser, requireRole } from "@/lib/auth";
+import { asCurrentUser, requireUser } from "@/lib/auth";
 import type { OrgRole } from "@/lib/domain/labels";
 import { formatDate } from "@/lib/format";
 
 export const metadata = { title: "設定" };
 
-const TABS = [["general", "会社・在庫ルール"], ["categories", "カテゴリ"], ["members", "メンバー・権限"]] as const;
+const TABS = [["general", "会社・在庫ルール"], ["categories", "カテゴリ"], ["members", "メンバー・権限"], ["export", "データの書き出し"]] as const;
 
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
-  const user = await requireRole(["admin"]);
+  const user = await requireUser();
+  // 利用期限を過ぎた組織の管理者は、データの書き出しだけ使える
+  if (user.serviceEnded && user.memberRole === "admin") {
+    return (
+      <div className="mx-auto max-w-4xl">
+        <PageHeader title="データの書き出し" />
+        <ExportPanel />
+      </div>
+    );
+  }
+  if (user.role !== "admin") redirect("/dashboard?denied=1");
   const { tab } = await searchParams;
   const { categories, members } = await asCurrentUser(async (tx) => ({
     categories: await tx<{ id: string; name: string; product_count: number }[]>`
@@ -47,6 +59,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             currentUserId={user.userId}
             isDemo={user.isDemo}
           />
+        </TabsContent>
+        <TabsContent value="export">
+          <ExportPanel />
         </TabsContent>
       </Tabs>
     </div>

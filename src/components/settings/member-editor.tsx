@@ -1,14 +1,15 @@
 "use client";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { UserPlus } from "lucide-react";
+import { KeyRound, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Field } from "@/components/common/form-field";
 import { Panel } from "@/components/common/page-header";
 import { SelectField } from "@/components/common/select-field";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { addMember, updateMember } from "@/lib/actions/settings";
+import { addMember, resetMemberPassword, updateMember } from "@/lib/actions/settings";
 import { safeAction } from "@/lib/client/safe-action";
 import { ROLE_LABEL, ROLES, type OrgRole } from "@/lib/domain/labels";
 
@@ -47,6 +48,7 @@ export function MemberEditor({ members, currentUserId, isDemo }: { members: Memb
                 <input type="checkbox" className="size-4 accent-[var(--primary)]" checked={m.isActive} disabled={pending || isDemo || m.id === currentUserId} onChange={(e) => change(m, m.role, e.target.checked)} />
                 {m.isActive ? "利用中" : "停止中"}
               </label>
+              {!isDemo && <ResetPassword member={m} />}
             </li>
           ))}
         </ul>
@@ -88,5 +90,42 @@ function AddMember() {
         <div className="flex justify-end"><Button type="submit" variant="brand" disabled={busy}><UserPlus aria-hidden />{busy ? "追加中…" : "追加"}</Button></div>
       </form>
     </Panel>
+  );
+}
+
+/** パスワードを忘れたメンバーのために、管理者が新しいパスワードを設定する */
+function ResetPassword({ member }: { member: Member }) {
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  return (
+    <>
+      <Button variant="outline" size="sm" onClick={() => setOpen(true)} aria-label={`${member.name}さんのパスワードを設定し直す`}>
+        <KeyRound aria-hidden />パスワード
+      </Button>
+      <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) { setPassword(""); setError(undefined); } }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{member.name}さんのパスワードを設定し直す</DialogTitle>
+            <DialogDescription>ログイン中の端末はすべてログアウトになります。新しいパスワードを本人に伝えてください。</DialogDescription>
+          </DialogHeader>
+          <form className="grid gap-4" noValidate onSubmit={async (e) => {
+            e.preventDefault();
+            setBusy(true);
+            const r = await safeAction(() => resetMemberPassword({ userId: member.id, password }));
+            setBusy(false);
+            if (!r.ok) { setError(r.fieldErrors?.password); return void toast.error(r.error); }
+            toast.success(`${member.name}さんのパスワードを設定し直しました`);
+            setOpen(false); setPassword(""); setError(undefined);
+          }}>
+            <Field label="新しいパスワード" htmlFor={`rp-${member.id}`} required error={error} hint="12文字以上">
+              <Input id={`rp-${member.id}`} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            </Field>
+            <DialogFooter><Button type="submit" variant="brand" disabled={busy}>{busy ? "設定中…" : "設定する"}</Button></DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

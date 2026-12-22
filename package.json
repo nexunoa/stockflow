@@ -16,6 +16,7 @@
     "db:local:reset": "./scripts/dev/reset-local-db.sh",
     "db:migrate": "tsx --env-file-if-exists=.env.local scripts/db/migrate.ts",
     "db:seed": "tsx --env-file-if-exists=.env.local scripts/seed/seed.ts",
+    "ops": "tsx --env-file-if-exists=.env.local scripts/ops/customer.ts",
     "screenshots": "tsx scripts/dev/screenshots.ts"
   },
   "dependencies": {

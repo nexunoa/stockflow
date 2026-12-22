@@ -64,6 +64,10 @@
 
 設計の詳細は [docs/DESIGN.md](docs/DESIGN.md) を参照してください。
 
+## お客さまへの提供（有料・お試し）
+
+公開デモとは別の Vercel プロジェクト・別の DB に、`DEMO_ENABLED=false` で本番を用意します。お客さまの会社の作成（`npm run ops -- create`）、お試しの期限（期限を過ぎると閲覧と書き出しだけになる）、パスワードの再設定、解約時のデータの書き出しと削除、毎日の暗号化バックアップの手順は [docs/OPERATIONS.md](docs/OPERATIONS.md) にまとめています。
+
 ## ローカルで動かす
 
 必要なもの：Node.js 22、PostgreSQL 16（`postgres` / `postgres` で接続できること）
