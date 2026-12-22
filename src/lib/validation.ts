@@ -142,3 +142,13 @@ export const memberSchema = z.object({
   role: z.enum(["admin", "staff", "viewer"]),
   password: z.string().min(12, "パスワードは12文字以上にしてください").max(100),
 });
+
+/** パスワードの変更（本人）・設定し直し（管理者） */
+export const newPasswordSchema = z.string().min(12, "パスワードは12文字以上にしてください").max(100);
+export const changePasswordSchema = z.object({
+  current: z.string().min(1, "今のパスワードを入力してください").max(200),
+  next: newPasswordSchema,
+  confirm: z.string(),
+}).refine((v) => v.next === v.confirm, { path: ["confirm"], message: "確認のパスワードが一致しません" })
+  .refine((v) => v.next !== v.current, { path: ["next"], message: "今と違うパスワードにしてください" });
+export const resetPasswordSchema = z.object({ userId: z.uuid(), password: newPasswordSchema });

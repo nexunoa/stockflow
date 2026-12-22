@@ -20,12 +20,21 @@ export type OrgSettings = {
 
 export type CurrentUser = {
   userId: string;
+  /** 今の権限。利用期限を過ぎた組織では、だれでも閲覧者（viewer）になる */
   role: OrgRole;
+  /** 組織での本来の役割（利用期限を過ぎても変わらない。期限切れの案内や全データの書き出しに使う） */
+  memberRole: OrgRole;
   organizationId: string;
   organizationName: string;
   displayName: string;
   isDemo: boolean;
   isAnonymous: boolean;
+  /** 利用期限（お試し・契約）。null は期限なし */
+  serviceEndsAt: Date | null;
+  /** 利用期限を過ぎて、閲覧と書き出しだけになっている */
+  serviceEnded: boolean;
+  /** 利用期限の最後の日まで、今日から何日あるか（最後の日が今日なら 0。期限なし・期限切れも 0） */
+  serviceDaysLeft: number;
   settings: OrgSettings;
 };
 
@@ -34,11 +43,13 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const session = await readSession();
   if (!session) return null;
   const rows = await asUser(session.id, (tx) => tx<{
-    role: OrgRole; organization_id: string; organization_name: string; display_name: string; is_demo: boolean;
+    role: OrgRole; member_role: OrgRole; service_ends_at: Date | null; service_ended: boolean; service_days_left: number; organization_id: string; organization_name: string; display_name: string; is_demo: boolean;
     timezone: string; company_name: string; postal_code: string; address: string; phone: string; email: string; contact_name: string;
     po_note: string; stale_days: number; default_lead_days: number;
   }[]>`
-    select m.role, o.id organization_id, o.name organization_name, p.display_name, o.is_demo,
+    select current_org_role() "role", m.role member_role, o.service_ends_at,
+           coalesce(o.service_ends_at <= now(), false) service_ended,
+           greatest(0, coalesce(floor(extract(epoch from o.service_ends_at - now()) / 86400), 0))::int service_days_left, o.id organization_id, o.name organization_name, p.display_name, o.is_demo,
            s.timezone, s.company_name, s.postal_code, s.address, s.phone, s.email, s.contact_name, s.po_note, s.stale_days, s.default_lead_days
       from organizations o
       join organization_members m on m.organization_id = o.id and m.user_id = ${session.id} and m.is_active
@@ -50,11 +61,15 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   return {
     userId: session.id,
     role: row.role,
+    memberRole: row.member_role,
     organizationId: row.organization_id,
     organizationName: row.organization_name,
     displayName: row.display_name,
     isDemo: row.is_demo,
     isAnonymous: session.isAnonymous,
+    serviceEndsAt: row.service_ends_at,
+    serviceEnded: row.service_ended,
+    serviceDaysLeft: row.service_days_left,
     settings: {
       timezone: row.timezone,
       companyName: row.company_name,

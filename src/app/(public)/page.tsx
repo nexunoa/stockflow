@@ -1,8 +1,10 @@
 import Image from "next/image";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Logo } from "@/components/layout/logo";
 import { DemoButton } from "@/components/public/demo-buttons";
 import { Button } from "@/components/ui/button";
+import { isDemoEnabled } from "@/lib/demo/enabled";
 
 export const metadata = {
   title: { absolute: "StockFlow — 在庫・発注管理" },
@@ -52,6 +54,8 @@ const FEATURES = [
 ] as const;
 
 export default function Home() {
+  // お客さま用の本番では、紹介ページではなくログイン画面を出す
+  if (!isDemoEnabled()) redirect("/login");
   const before = ESTIMATE.reduce((s, r) => s + r[1], 0);
   const after = ESTIMATE.reduce((s, r) => s + r[2], 0);
   return (

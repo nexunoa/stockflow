@@ -1,0 +1,75 @@
+name: 毎日のバックアップ
+
+# お客さま用の本番 DB を毎日まるごと書き出し（pg_dump）、暗号化して Actions の成果物に 30 日間残す。
+# Neon の無料プランの復元は直近 6 時間までなので、それより前に戻したいとき・Neon が使えなくなったときの備え。
+#
+# 使うもの（リポジトリの Settings → Secrets and variables → Actions → Secrets）：
+#   BACKUP_DATABASE_URL  本番 DB の接続文字列（Neon の直接接続＝DATABASE_URL_UNPOOLED と同じ値）
+#   BACKUP_PASSPHRASE    暗号化の合言葉（20文字以上。忘れると復元できないので、別の場所にも控える）
+# どちらかが無ければ、何もせずに終わる（公開デモだけのあいだは設定しない）。
+# 復元の手順は docs/OPERATIONS.md の「バックアップから戻す」。
+
+on:
+  schedule:
+    - cron: "30 18 * * *" # 毎日 3:30（日本時間）
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - name: 設定の確認
+        id: check
+        run: |
+          if [ -z "$BACKUP_DATABASE_URL" ] || [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "BACKUP_DATABASE_URL と BACKUP_PASSPHRASE が無いので、バックアップしません"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          elif [ "${#BACKUP_PASSPHRASE}" -lt 20 ]; then
+            echo "::error::BACKUP_PASSPHRASE は20文字以上にしてください"
+            exit 1
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: DB と同じ版の pg_dump を入れる
+        if: steps.check.outputs.enabled == 'true'
+        run: |
+          major=$(psql "$BACKUP_DATABASE_URL" -Atc "select current_setting('server_version_num')::int / 10000")
+          echo "DB の版：PostgreSQL $major"
+          sudo apt-get install -y -qq postgresql-common > /dev/null
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y > /dev/null
+          sudo apt-get install -y -qq "postgresql-client-$major" > /dev/null
+          echo "PG_BIN=/usr/lib/postgresql/$major/bin" >> "$GITHUB_ENV"
+
+      - name: 書き出して暗号化
+        if: steps.check.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          name="stockflow-$(TZ=Asia/Tokyo date +%Y%m%d-%H%M)"
+          mkdir -p out
+          "$PG_BIN/pg_dump" --format=custom --no-owner "$BACKUP_DATABASE_URL" \
+            | gpg --batch --yes --symmetric --cipher-algo AES256 --passphrase-fd 3 3<<<"$BACKUP_PASSPHRASE" -o "out/$name.dump.gpg"
+          size=$(stat -c %s "out/$name.dump.gpg")
+          if [ "$size" -lt 1024 ]; then echo "::error::書き出したファイルが小さすぎます（$size バイト）"; exit 1; fi
+          echo "NAME=$name" >> "$GITHUB_ENV"
+          echo "### バックアップ：$name.dump.gpg（$(numfmt --to=iec "$size")）" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 成果物として保存（30日）
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NAME }}
+          path: out/*.dump.gpg
+          retention-days: 30
+          if-no-files-found: error
